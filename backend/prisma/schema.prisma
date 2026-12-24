@@ -86,6 +86,15 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
+  // Which admin this account belongs to. Set for PATIENT and STAFF accounts, always null for
+  // ADMIN accounts. Each admin only ever sees accounts (and their data) that they own; an
+  // account with no owner is visible to no admin.
+  ownerId      Int?
+  owner        User?    @relation("AccountOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+
+  ownedAccounts         User[]                 @relation("AccountOwner")
+  ownedMedications      Medication[]           @relation("MedicationOwner")
+  touchBaseSettings     TouchBaseSettings?
   patientProfile        PatientProfile?
   provider              Provider?
   refreshTokens         RefreshToken[]
@@ -102,6 +111,8 @@ model User {
   uploadAuditLogs       UploadAuditLog[]       @relation("UploadAuditPerformedBy")
   notesAuthored         Note[]                 @relation("NoteAuthoredBy")
   medicationOrdersLogged MedicationOrder[]     @relation("MedicationOrderCreatedBy")
+
+  @@index([ownerId])
 }
 
 model RefreshToken {
@@ -170,7 +181,13 @@ model Medication {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
+  // The admin whose catalog this belongs to — catalogs are never shared between admins.
+  ownerId          Int?
+  owner            User?            @relation("MedicationOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+
   assignments MedicationAssignment[]
+
+  @@index([ownerId])
 }
 
 model MedicationAssignment {
@@ -463,7 +480,9 @@ model Message {
 // ─── Touch-base alerts / notification center ───────────────────────────────────
 
 model TouchBaseSettings {
-  id                   Int      @id @default(1)
+  id                   Int      @id @default(autoincrement())
+  ownerId              Int?     @unique
+  owner                User?    @relation(fields: [ownerId], references: [id], onDelete: Cascade)
   defaultThresholdDays Int      @default(30)
   updatedAt            DateTime @updatedAt
 }

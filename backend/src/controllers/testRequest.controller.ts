@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { TestRequestStatus, Role } from '@prisma/client';
 import * as testRequestService from '../services/testRequest.service';
+import { getOwnerIdForUser } from '../services/ownership.service';
 import { assertPatientAccess } from '../middleware/patientAccess';
 import { AppError } from '../middleware/errorHandler';
 
@@ -32,6 +33,7 @@ export async function getAllTestRequests(req: Request, res: Response, next: Next
       return;
     }
     const testRequests = await testRequestService.getAllTestRequests({
+      ownerId: await getOwnerIdForUser(req.user!),
       status: status as TestRequestStatus | undefined,
       overdueOnly: overdue === 'true',
     });

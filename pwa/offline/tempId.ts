@@ -1,4 +1,4 @@
-import { getAll, getOne, putOne, STORE_META } from './db';
+import { getAll, getOne, hasOfflineAccount, putOne, STORE_META } from './db';
 
 let counter = 0;
 
@@ -20,7 +20,7 @@ let loaded = false;
 type IdValue = string | number;
 
 async function ensureLoaded(): Promise<void> {
-  if (loaded) return;
+  if (loaded || !hasOfflineAccount()) return;
   loaded = true;
   const rows = await getAll<{ key: string; value: IdValue }>(STORE_META);
   for (const row of rows) {

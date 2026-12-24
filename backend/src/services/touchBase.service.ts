@@ -24,6 +24,7 @@ export interface TouchBaseQueueItem {
 }
 
 export interface TouchBaseQueueFilters {
+  ownerId: number;
   providerId?: number;
 }
 
@@ -56,13 +57,16 @@ function computeDueDate(
 }
 
 /** Patients who are overdue (past their current cycle, unacknowledged) or nearing their next cycle. */
-export async function getOverdueOrNearingPatients(filters: TouchBaseQueueFilters = {}): Promise<TouchBaseQueueItem[]> {
-  const settings = await getTouchBaseSettings();
+export async function getOverdueOrNearingPatients(filters: TouchBaseQueueFilters): Promise<TouchBaseQueueItem[]> {
+  const settings = await getTouchBaseSettings(filters.ownerId);
   const patients = await prisma.patientProfile.findMany({
     // Unassigned patients stay visible alongside whichever provider's queue is being filtered.
-    where: filters.providerId !== undefined
-      ? { OR: [{ providerId: filters.providerId }, { providerId: null }] }
-      : undefined,
+    where: {
+      user: { ownerId: filters.ownerId },
+      ...(filters.providerId !== undefined && {
+        OR: [{ providerId: filters.providerId }, { providerId: null }],
+      }),
+    },
     select: PATIENT_USER_SELECT,
   });
 

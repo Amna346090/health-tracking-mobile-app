@@ -68,6 +68,7 @@ export async function updateAssignment(req: Request, res: Response, next: NextFu
     const patientId = parseId(req.params.patientId);
     await assertPatientAccess(req, patientId);
     const id = parseId(req.params.id);
+    await assignmentService.assertAssignmentBelongsToPatient(id, patientId);
     const updated = await assignmentService.updateAssignment(id, req.body);
     res.json({ status: 'ok', data: updated });
   } catch (err) { next(err); }
@@ -78,6 +79,7 @@ export async function recordRefill(req: Request, res: Response, next: NextFuncti
     const patientId = parseId(req.params.patientId);
     await assertPatientAccess(req, patientId);
     const id = parseId(req.params.id);
+    await assignmentService.assertAssignmentBelongsToPatient(id, patientId);
     const updated = await assignmentService.recordRefill(id);
     res.json({ status: 'ok', data: updated });
   } catch (err) { next(err); }
@@ -88,6 +90,7 @@ export async function deactivateAssignment(req: Request, res: Response, next: Ne
     const patientId = parseId(req.params.patientId);
     await assertPatientAccess(req, patientId);
     const id = parseId(req.params.id);
+    await assignmentService.assertAssignmentBelongsToPatient(id, patientId);
     await assignmentService.deactivateAssignment(id);
     res.json({ status: 'ok', message: 'Assignment deactivated' });
   } catch (err) { next(err); }
@@ -149,6 +152,7 @@ export async function listOrders(req: Request, res: Response, next: NextFunction
     const patientId = parseId(req.params.patientId);
     await assertPatientAccess(req, patientId);
     const assignmentId = parseId(req.params.id);
+    await assignmentService.assertAssignmentBelongsToPatient(assignmentId, patientId);
     const orders = await assignmentService.getOrdersForAssignment(assignmentId);
     res.json({ status: 'ok', data: orders });
   } catch (err) { next(err); }
@@ -159,6 +163,7 @@ export async function createOrder(req: Request, res: Response, next: NextFunctio
     const patientId = parseId(req.params.patientId);
     await assertPatientAccess(req, patientId);
     const assignmentId = parseId(req.params.id);
+    await assignmentService.assertAssignmentBelongsToPatient(assignmentId, patientId);
     const { date, dose, note } = req.body as { date?: string; dose?: string; note?: string };
 
     if (!date || !dose?.trim()) {
@@ -181,8 +186,10 @@ export async function removeOrder(req: Request, res: Response, next: NextFunctio
   try {
     const patientId = parseId(req.params.patientId);
     await assertPatientAccess(req, patientId);
+    const assignmentId = parseId(req.params.id);
+    await assignmentService.assertAssignmentBelongsToPatient(assignmentId, patientId);
     const orderId = parseId(req.params.orderId);
-    await assignmentService.deleteOrder(orderId);
+    await assignmentService.deleteOrder(orderId, assignmentId);
     res.json({ status: 'ok', data: null });
   } catch (err) { next(err); }
 }

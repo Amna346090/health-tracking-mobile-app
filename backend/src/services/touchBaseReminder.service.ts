@@ -1,6 +1,7 @@
 import { Role } from '@prisma/client';
 import prisma from '../lib/prisma';
 import { getOverdueOrNearingPatients } from './touchBase.service';
+import { getStaffRecipients } from './ownership.service';
 import { sendPushNotification } from '../lib/expoPush';
 import { sendEmail } from '../lib/email';
 
@@ -31,18 +32,26 @@ export async function runTouchBaseReminderJob(): Promise<void> {
   const now = new Date();
   const isDailyTick = now.getUTCHours() === 8 && now.getUTCMinutes() === 0;
 
-  const queue = await getOverdueOrNearingPatients();
+  // Each admin is handled on their own, so nobody is ever reminded about another admin's patients.
+  const admins = await prisma.user.findMany({ where: { role: Role.ADMIN }, select: { id: true } });
+  for (const admin of admins) {
+    try {
+      await remindForOwner(admin.id, isDailyTick);
+    } catch (e) {
+      console.error(`[touch-base reminder] failed for admin ${admin.id}:`, e);
+    }
+  }
+}
+
+async function remindForOwner(ownerId: number, isDailyTick: boolean): Promise<void> {
+  const queue = await getOverdueOrNearingPatients({ ownerId });
   const candidates = queue.filter((item) => {
     if (!item.overdue) return false;
     return item.thresholdDays < 1 || isDailyTick;
   });
   if (candidates.length === 0) return;
 
-  const staffUsers = await prisma.user.findMany({
-    where: { role: { in: [Role.STAFF, Role.ADMIN] } },
-    select: { id: true, email: true, pushToken: true },
-  });
-  if (staffUsers.length === 0) return;
+  const staffUsers = await getStaffRecipients(ownerId);
 
   for (const item of candidates) {
     if (item.thresholdDays < 1 && await alreadyNotifiedForCurrentCycle(item.id, item.dueAt)) continue;

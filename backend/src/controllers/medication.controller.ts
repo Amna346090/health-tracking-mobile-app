@@ -1,10 +1,11 @@
 import { Request, Response, NextFunction } from 'express';
 import * as medicationService from '../services/medication.service';
+import { getOwnerIdForUser } from '../services/ownership.service';
 
 export async function getAllMedications(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const search = typeof req.query.search === 'string' ? req.query.search : undefined;
-    const meds = await medicationService.getAllMedications(search);
+    const meds = await medicationService.getAllMedications(await getOwnerIdForUser(req.user!), search);
     res.json({ status: 'ok', data: meds });
   } catch (err) { next(err); }
 }
@@ -13,7 +14,7 @@ export async function getMedicationById(req: Request, res: Response, next: NextF
   try {
     const id = parseInt(req.params.id, 10);
     if (isNaN(id)) { res.status(400).json({ status: 'error', message: 'Invalid medication ID' }); return; }
-    const med = await medicationService.getMedicationById(id);
+    const med = await medicationService.getMedicationById(id, await getOwnerIdForUser(req.user!));
     res.json({ status: 'ok', data: med });
   } catch (err) { next(err); }
 }
@@ -29,7 +30,7 @@ export async function createMedication(req: Request, res: Response, next: NextFu
       res.status(400).json({ status: 'error', message: 'quantityPerDose must be a positive integer' });
       return;
     }
-    const med = await medicationService.createMedication({
+    const med = await medicationService.createMedication(await getOwnerIdForUser(req.user!), {
       name: name.trim(),
       dosage: dosage?.trim() || undefined,
       doseAmount,
@@ -48,7 +49,7 @@ export async function deleteMedication(req: Request, res: Response, next: NextFu
   try {
     const id = parseInt(req.params.id, 10);
     if (isNaN(id)) { res.status(400).json({ status: 'error', message: 'Invalid medication ID' }); return; }
-    await medicationService.deleteMedication(id);
+    await medicationService.deleteMedication(id, await getOwnerIdForUser(req.user!));
     res.json({ status: 'ok', data: { id } });
   } catch (err) { next(err); }
 }
@@ -62,7 +63,7 @@ export async function updateMedication(req: Request, res: Response, next: NextFu
       res.status(400).json({ status: 'error', message: 'quantityPerDose must be a positive integer' });
       return;
     }
-    const med = await medicationService.updateMedication(id, {
+    const med = await medicationService.updateMedication(id, await getOwnerIdForUser(req.user!), {
       name,
       dosage,
       doseAmount,

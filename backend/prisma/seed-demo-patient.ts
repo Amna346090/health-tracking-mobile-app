@@ -8,6 +8,10 @@ const DEMO_EMAIL = 'demo.patient@example.com';
 const DEMO_PASSWORD = 'DemoPass123!';
 
 async function main() {
+  // Everything seeded belongs to the first admin — unowned records are visible to nobody.
+  const admin = await prisma.user.findFirst({ where: { role: 'ADMIN' }, orderBy: { id: 'asc' } });
+  const ownerId = admin?.id ?? null;
+
   const existing = await prisma.user.findUnique({
     where: { email: DEMO_EMAIL },
     include: { patientProfile: true },
@@ -32,6 +36,7 @@ async function main() {
       email: DEMO_EMAIL,
       passwordHash,
       role: 'PATIENT',
+      ownerId,
       firstName: 'Alex',
       lastName: 'Morgan',
     },
@@ -51,6 +56,7 @@ async function main() {
 
   const medication = await prisma.medication.create({
     data: {
+      ownerId,
       name: 'Semaglutide',
       dosage: '0.5mg',
       form: 'INJECTION',

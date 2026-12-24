@@ -3,7 +3,7 @@ import * as userService from '../services/user.service';
 
 export async function listUsers(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const users = await userService.getAllUsers();
+    const users = await userService.getAllUsers(req.user!.id);
     res.json({ status: 'ok', data: users });
   } catch (err) {
     next(err);
@@ -38,7 +38,7 @@ export async function resetUserPassword(req: Request, res: Response, next: NextF
       return;
     }
 
-    await userService.resetPassword(id, newPassword);
+    await userService.resetPassword(id, newPassword, req.user!.id);
     res.json({ status: 'ok', message: 'Password reset successfully' });
   } catch (err) {
     next(err);

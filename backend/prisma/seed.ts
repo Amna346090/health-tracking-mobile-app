@@ -5,6 +5,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const daysAgo = (n: number) => new Date(Date.now() - n * DAY_MS);
 
 async function main() {
+  // Everything seeded belongs to the first admin — unowned records are visible to nobody.
+  const admin = await prisma.user.findFirst({ where: { role: 'ADMIN' }, orderBy: { id: 'asc' } });
+  const ownerId = admin?.id ?? null;
+
   // ─── Remove Amna's leftover test account ─────────────────────────────────
   const amna = await prisma.user.findUnique({ where: { email: 'amnahamid346090@gmail.com' } });
   if (amna) {
@@ -294,6 +298,7 @@ async function main() {
         email: dp.email,
         passwordHash,
         role: 'PATIENT',
+        ownerId,
         firstName: dp.firstName,
         lastName: dp.lastName,
       },
@@ -313,6 +318,7 @@ async function main() {
 
     const medication = await prisma.medication.create({
       data: {
+        ownerId,
         name: dp.medication.name,
         dosage: dp.medication.dosage,
         form: dp.medication.form,
@@ -394,9 +400,9 @@ async function main() {
   ];
 
   for (const med of catalogMedications) {
-    const existing = await prisma.medication.findFirst({ where: { name: med.name, dosage: med.dosage } });
+    const existing = await prisma.medication.findFirst({ where: { name: med.name, dosage: med.dosage, ownerId } });
     if (!existing) {
-      await prisma.medication.create({ data: med });
+      await prisma.medication.create({ data: { ...med, ownerId } });
       console.log(`Added catalog medication ${med.name} (${med.dosage})`);
     }
   }

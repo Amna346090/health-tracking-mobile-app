@@ -3,6 +3,7 @@ import prisma from '../lib/prisma';
 import { AppError } from '../middleware/errorHandler';
 import { sendPushNotification } from '../lib/expoPush';
 import { broadcastToUser } from '../lib/realtime';
+import { getStaffRecipients } from './ownership.service';
 
 const SENDER_SELECT = {
   id: true,
@@ -30,7 +31,7 @@ export async function createMessage(data: CreateMessageInput) {
     where: { id: data.patientId },
     select: {
       id: true,
-      user: { select: { id: true, pushToken: true, notifPush: true } },
+      user: { select: { id: true, ownerId: true, pushToken: true, notifPush: true } },
     },
   });
   if (!patient) throw new AppError('Patient not found', 404);
@@ -47,11 +48,8 @@ export async function createMessage(data: CreateMessageInput) {
   const preview = data.body.length > 120 ? `${data.body.slice(0, 117)}...` : data.body;
 
   if (message.sender.role === Role.PATIENT) {
-    // Patient replying — notify every staff/admin user, mirroring how touch-base alerts work.
-    const staffUsers = await prisma.user.findMany({
-      where: { role: { in: [Role.STAFF, Role.ADMIN] } },
-      select: { id: true, pushToken: true, notifPush: true },
-    });
+    // Patient replying — notify the admin they belong to (and that admin's staff), mirroring how touch-base alerts work.
+    const staffUsers = patient.user.ownerId ? await getStaffRecipients(patient.user.ownerId) : [];
     for (const staff of staffUsers) {
       prisma.notification.create({
         data: {

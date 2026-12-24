@@ -14,45 +14,46 @@ export interface CreateMedicationInput {
   prescribingNotes?: string;
 }
 
-export async function getAllMedications(search?: string) {
+export async function getAllMedications(ownerId: number, search?: string) {
   return prisma.medication.findMany({
-    where: search
-      ? {
-          OR: [
-            { name: { contains: search, mode: 'insensitive' } },
-            { dosage: { contains: search, mode: 'insensitive' } },
-          ],
-        }
-      : undefined,
+    where: {
+      ownerId,
+      ...(search && {
+        OR: [
+          { name: { contains: search, mode: 'insensitive' as const } },
+          { dosage: { contains: search, mode: 'insensitive' as const } },
+        ],
+      }),
+    },
     include: { _count: { select: { assignments: { where: { active: true } } } } },
     orderBy: { name: 'asc' },
   });
 }
 
-export async function getMedicationById(id: number) {
-  const med = await prisma.medication.findUnique({
-    where: { id },
+export async function getMedicationById(id: number, ownerId: number) {
+  const med = await prisma.medication.findFirst({
+    where: { id, ownerId },
     include: { _count: { select: { assignments: { where: { active: true } } } } },
   });
   if (!med) throw new AppError('Medication not found', 404);
   return med;
 }
 
-export async function createMedication(data: CreateMedicationInput) {
+export async function createMedication(ownerId: number, data: CreateMedicationInput) {
   return prisma.medication.create({
-    data,
+    data: { ...data, ownerId },
     include: { _count: { select: { assignments: { where: { active: true } } } } },
   });
 }
 
-export async function updateMedication(id: number, data: Partial<CreateMedicationInput>) {
-  const exists = await prisma.medication.findUnique({ where: { id } });
+export async function updateMedication(id: number, ownerId: number, data: Partial<CreateMedicationInput>) {
+  const exists = await prisma.medication.findFirst({ where: { id, ownerId } });
   if (!exists) throw new AppError('Medication not found', 404);
   return prisma.medication.update({ where: { id }, data });
 }
 
-export async function deleteMedication(id: number) {
-  const exists = await prisma.medication.findUnique({ where: { id } });
+export async function deleteMedication(id: number, ownerId: number) {
+  const exists = await prisma.medication.findFirst({ where: { id, ownerId } });
   if (!exists) throw new AppError('Medication not found', 404);
 
   const assignmentCount = await prisma.medicationAssignment.count({ where: { medicationId: id } });

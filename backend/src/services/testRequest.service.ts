@@ -21,14 +21,16 @@ export async function getTestRequestsForPatient(patientId: number) {
 }
 
 export interface TestRequestFilters {
+  ownerId: number;
   status?: TestRequestStatus;
   overdueOnly?: boolean;
 }
 
-export async function getAllTestRequests(filters: TestRequestFilters = {}) {
-  const { status, overdueOnly } = filters;
+export async function getAllTestRequests(filters: TestRequestFilters) {
+  const { ownerId, status, overdueOnly } = filters;
   return prisma.testRequest.findMany({
     where: {
+      patient: { user: { ownerId } },
       ...(status && { status }),
       ...(overdueOnly && {
         status: TestRequestStatus.PENDING,

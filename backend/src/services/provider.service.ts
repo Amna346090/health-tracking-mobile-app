@@ -8,8 +8,9 @@ const USER_SELECT = {
   email: true,
 } as const;
 
-export async function getAllProviders() {
+export async function getAllProviders(ownerId: number) {
   return prisma.provider.findMany({
+    where: { user: { OR: [{ id: ownerId }, { ownerId }] } },
     include: { user: { select: USER_SELECT } },
     orderBy: { createdAt: 'asc' },
   });
@@ -29,20 +30,18 @@ export async function getProviderByUserId(userId: number) {
 }
 
 /**
- * Staff functionality is currently hidden from the UI — going forward there's
- * a single admin. New patients default onto that admin's panel (instead of
+ * Staff functionality is currently hidden from the UI. New patients default onto their own
+ * admin's panel (instead of
  * unassigned) so a future re-enabled staff member doesn't see them by default.
  * Creates the admin's Provider row on first use since ADMIN accounts don't get
  * one automatically at registration (only STAFF does).
  */
-export async function getOrCreateAdminProvider() {
-  const admin = await prisma.user.findFirst({ where: { role: 'ADMIN' }, orderBy: { createdAt: 'asc' } });
-  if (!admin) return null;
-
-  const existing = await prisma.provider.findUnique({ where: { userId: admin.id } });
-  if (existing) return existing;
-
-  return prisma.provider.create({ data: { userId: admin.id } });
+export async function getOrCreateAdminProvider(adminId: number) {
+  return prisma.provider.upsert({
+    where: { userId: adminId },
+    create: { userId: adminId },
+    update: {},
+  });
 }
 
 export interface UpdateProviderInput {
@@ -51,8 +50,10 @@ export interface UpdateProviderInput {
   specialty?: string | null;
 }
 
-export async function updateProvider(id: number, data: UpdateProviderInput) {
-  const exists = await prisma.provider.findUnique({ where: { id } });
+export async function updateProvider(id: number, ownerId: number, data: UpdateProviderInput) {
+  const exists = await prisma.provider.findFirst({
+    where: { id, user: { OR: [{ id: ownerId }, { ownerId }] } },
+  });
   if (!exists) throw new AppError('Provider not found', 404);
 
   return prisma.provider.update({

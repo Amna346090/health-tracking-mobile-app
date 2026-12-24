@@ -1,6 +1,7 @@
 import prisma from '../lib/prisma';
 import { AppError } from '../middleware/errorHandler';
 import { logUploadAudit } from './uploadAudit.service';
+import { assertFileKeyForPatient } from './ownership.service';
 
 const UPLOADER_SELECT = {
   id: true,
@@ -49,6 +50,7 @@ export interface CreateDocumentInput {
 export async function createDocument(data: CreateDocumentInput) {
   const patient = await prisma.patientProfile.findUnique({ where: { id: data.patientId } });
   if (!patient) throw new AppError('Patient not found', 404);
+  assertFileKeyForPatient(data.key, data.patientId);
 
   if (data.appointmentId) {
     const appointment = await prisma.appointment.findUnique({ where: { id: data.appointmentId } });
@@ -99,6 +101,7 @@ export async function updateDocument(
 ): Promise<{ document: Awaited<ReturnType<typeof getDocumentById>>; previousKey: string | null }> {
   const existing = await prisma.document.findUnique({ where: { id } });
   if (!existing) throw new AppError('Document not found', 404);
+  assertFileKeyForPatient(data.key, existing.patientId);
 
   if (data.appointmentId !== undefined && data.appointmentId !== null) {
     const appointment = await prisma.appointment.findUnique({ where: { id: data.appointmentId } });

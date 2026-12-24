@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { Role } from '@prisma/client';
 import * as patientService from '../services/patient.service';
 import { getProviderByUserId } from '../services/provider.service';
+import { getOwnerIdForUser } from '../services/ownership.service';
 import { assertPatientAccess } from '../middleware/patientAccess';
 
 export async function getAllPatients(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -18,7 +19,7 @@ export async function getAllPatients(req: Request, res: Response, next: NextFunc
       if (!isNaN(parsed)) providerId = parsed;
     }
 
-    const patients = await patientService.getAllPatients({ providerId });
+    const patients = await patientService.getAllPatients({ ownerId: await getOwnerIdForUser(req.user!), providerId });
     res.json({ status: 'ok', data: patients });
   } catch (err) {
     next(err);
@@ -67,6 +68,8 @@ export async function getPatientCredentials(req: Request, res: Response, next: N
       res.status(400).json({ status: 'error', message: 'Invalid patient ID' });
       return;
     }
+
+    await assertPatientAccess(req, id);
 
     const credentials = await patientService.getPatientCredentials(id);
     res.json({ status: 'ok', data: credentials });
