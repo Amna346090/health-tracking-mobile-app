@@ -13,8 +13,10 @@ const USER_SELECT = {
   createdAt: true,
 } as const;
 
-export async function getAllUsers() {
+/** The admin's own account plus the patient/staff accounts that belong to them. */
+export async function getAllUsers(adminId: number) {
   return prisma.user.findMany({
+    where: { OR: [{ id: adminId }, { ownerId: adminId }] },
     select: USER_SELECT,
     orderBy: [{ role: 'asc' }, { createdAt: 'desc' }],
   });
@@ -26,7 +28,7 @@ export async function deleteUser(targetId: number, requestedById: number) {
   }
 
   const target = await prisma.user.findUnique({ where: { id: targetId } });
-  if (!target) {
+  if (!target || target.ownerId !== requestedById) {
     throw new AppError('User not found', 404);
   }
 
@@ -82,13 +84,13 @@ export async function deleteUser(targetId: number, requestedById: number) {
   ]);
 }
 
-export async function resetPassword(targetId: number, newPassword: string) {
+export async function resetPassword(targetId: number, newPassword: string, requestedById: number) {
   if (newPassword.length < 8) {
     throw new AppError('New password must be at least 8 characters', 400);
   }
 
   const target = await prisma.user.findUnique({ where: { id: targetId } });
-  if (!target) {
+  if (!target || (target.id !== requestedById && target.ownerId !== requestedById)) {
     throw new AppError('User not found', 404);
   }
 

@@ -82,6 +82,12 @@ export async function getAssignmentById(id: number) {
   return a;
 }
 
+/** Routes carry both ids, and only the patient id is access-checked — so the assignment must really be theirs. */
+export async function assertAssignmentBelongsToPatient(id: number, patientId: number): Promise<void> {
+  const assignment = await prisma.medicationAssignment.findUnique({ where: { id }, select: { patientId: true } });
+  if (!assignment || assignment.patientId !== patientId) throw new AppError('Assignment not found', 404);
+}
+
 export interface CreateAssignmentInput {
   patientId: number;
   medicationId: number;
@@ -96,11 +102,15 @@ export interface CreateAssignmentInput {
 
 export async function createAssignment(data: CreateAssignmentInput) {
   const [patient, medication] = await Promise.all([
-    prisma.patientProfile.findUnique({ where: { id: data.patientId } }),
+    prisma.patientProfile.findUnique({
+      where: { id: data.patientId },
+      select: { user: { select: { ownerId: true } } },
+    }),
     prisma.medication.findUnique({ where: { id: data.medicationId } }),
   ]);
   if (!patient) throw new AppError('Patient not found', 404);
-  if (!medication) throw new AppError('Medication not found', 404);
+  // The catalog item has to come from the same admin's catalog as the patient.
+  if (!medication || medication.ownerId !== patient.user.ownerId) throw new AppError('Medication not found', 404);
 
   return prisma.medicationAssignment.create({
     data: {
@@ -263,8 +273,8 @@ export async function createOrder(data: CreateOrderInput) {
   });
 }
 
-export async function deleteOrder(id: number) {
+export async function deleteOrder(id: number, assignmentId: number) {
   const exists = await prisma.medicationOrder.findUnique({ where: { id } });
-  if (!exists) throw new AppError('Order not found', 404);
+  if (!exists || exists.assignmentId !== assignmentId) throw new AppError('Order not found', 404);
   await prisma.medicationOrder.delete({ where: { id } });
 }

@@ -2,6 +2,7 @@ import prisma from '../lib/prisma';
 import { AppError } from '../middleware/errorHandler';
 import { Gender } from '@prisma/client';
 import { decrypt } from '../lib/credentials';
+import { assertProviderUsableForPatient } from './ownership.service';
 
 const USER_SELECT = {
   id: true,
@@ -15,15 +16,19 @@ const USER_SELECT = {
 } as const;
 
 export interface GetAllPatientsFilters {
+  ownerId: number;
   providerId?: number;
 }
 
-export async function getAllPatients(filters: GetAllPatientsFilters = {}) {
-  const { providerId } = filters;
+export async function getAllPatients(filters: GetAllPatientsFilters) {
+  const { ownerId, providerId } = filters;
   return prisma.patientProfile.findMany({
     // Unassigned patients (providerId: null) stay visible alongside whichever
     // provider's panel is being filtered — the confirmed safe default.
-    where: providerId !== undefined ? { OR: [{ providerId }, { providerId: null }] } : undefined,
+    where: {
+      user: { ownerId },
+      ...(providerId !== undefined && { OR: [{ providerId }, { providerId: null }] }),
+    },
     include: { user: { select: USER_SELECT } },
     orderBy: { createdAt: 'desc' },
   });
@@ -80,9 +85,13 @@ export async function updatePatient(id: number, input: UpdatePatientInput) {
   return prisma.$transaction(async (tx) => {
     const profile = await tx.patientProfile.findUnique({
       where: { id },
-      select: { userId: true },
+      select: { userId: true, providerId: true },
     });
     if (!profile) throw new AppError('Patient not found', 404);
+    // Edit forms send the current value back unchanged, so only a real change needs checking.
+    if (providerId != null && providerId !== profile.providerId) {
+      await assertProviderUsableForPatient(providerId, id);
+    }
 
     if (firstName !== undefined || lastName !== undefined) {
       await tx.user.update({
@@ -132,18 +141,18 @@ export async function markContacted(patientId: number, contactedAt?: Date) {
   });
 }
 
-export async function getTouchBaseSettings() {
+export async function getTouchBaseSettings(ownerId: number) {
   return prisma.touchBaseSettings.upsert({
-    where: { id: 1 },
-    create: { id: 1 },
+    where: { ownerId },
+    create: { ownerId },
     update: {},
   });
 }
 
-export async function updateTouchBaseSettings(defaultThresholdDays: number) {
+export async function updateTouchBaseSettings(ownerId: number, defaultThresholdDays: number) {
   return prisma.touchBaseSettings.upsert({
-    where: { id: 1 },
-    create: { id: 1, defaultThresholdDays },
+    where: { ownerId },
+    create: { ownerId, defaultThresholdDays },
     update: { defaultThresholdDays },
   });
 }

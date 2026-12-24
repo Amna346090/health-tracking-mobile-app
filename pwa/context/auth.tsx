@@ -10,6 +10,8 @@ import { AppState, Platform } from 'react-native';
 import type { AppStateStatus } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { setAccessToken, setRefreshCallback } from '../api/client';
+import { closeOfflineAccount, openOfflineAccount } from '../offline/db';
+import { flushQueue, scheduleSync } from '../offline/sync';
 import {
   AuthUser,
   LoginResult,
@@ -59,12 +61,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const persist = useCallback(async (result: LoginResult) => {
     const { accessToken, refreshToken, user: userData } = result;
+    await openOfflineAccount(userData.id, false);
     await Store.setItemAsync(KEY.ACCESS, accessToken);
     await Store.setItemAsync(KEY.REFRESH, refreshToken);
     await Store.setItemAsync(KEY.USER, JSON.stringify(userData));
     refreshTokenRef.current = refreshToken;
     setAccessToken(accessToken);
     setUser(userData);
+    scheduleSync(0);
   }, []);
 
   // Re-fetches this user's own record from the server — the only way profile edits made
@@ -91,16 +95,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // ── logout ───────────────────────────────────────────────────────────────
 
-  const logout = useCallback(async () => {
+  // `expired` = the session ended on its own rather than the person choosing to sign out. Their
+  // saved data then stays on the phone for when they sign back in; only they can ever see it.
+  const endSession = useCallback(async (expired: boolean) => {
+    if (!expired) await flushQueue();
     const rt = refreshTokenRef.current;
     if (rt) {
       try { await logoutApi(rt); } catch { /* ignore — clearing local state regardless */ }
     }
     refreshTokenRef.current = null;
     setAccessToken(null);
-    setUser(null);
+    await closeOfflineAccount(!expired).catch(() => {});
     await clearStorage();
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      // Start from a clean page so nothing the last person had open (screens, in-memory data,
+      // requests still in flight) can carry over to whoever signs in next.
+      window.location.replace('/');
+      return;
+    }
+    setUser(null);
   }, [clearStorage]);
+
+  const logout = useCallback(() => endSession(false), [endSession]);
 
   // ── token refresh (called by API client on 401) ───────────────────────────
 
@@ -126,7 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAccessToken(tokens.accessToken);
         return true;
       } catch {
-        await logout();
+        await endSession(true);
         return false;
       } finally {
         refreshPromiseRef.current = null;
@@ -135,7 +151,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     refreshPromiseRef.current = attempt;
     return attempt;
-  }, [logout]);
+  }, [endSession]);
 
   // Register the refresh callback with the API client whenever it changes
   useEffect(() => {
@@ -155,9 +171,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ]);
 
         if (storedAccess && storedRefresh && storedUser) {
+          const restored = JSON.parse(storedUser) as AuthUser;
+          await openOfflineAccount(restored.id, true);
           refreshTokenRef.current = storedRefresh;
           setAccessToken(storedAccess);
-          setUser(JSON.parse(storedUser) as AuthUser);
+          setUser(restored);
+          scheduleSync(0);
           // Cached profile may be stale (e.g. edited via the CRM since last launch) —
           // fetch the real thing in the background without blocking startup.
           refreshUser();

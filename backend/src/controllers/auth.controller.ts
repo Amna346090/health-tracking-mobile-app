@@ -26,7 +26,7 @@ export async function register(req: Request, res: Response, next: NextFunction):
 
     const user = await authService.register(
       { email: email?.trim() || undefined, password, role, firstName, lastName, dateOfBirth, gender, healthIssue, phone, address },
-      req.user!.role,
+      req.user!,
     );
     res.status(201).json({ status: 'ok', data: user });
   } catch (err) {

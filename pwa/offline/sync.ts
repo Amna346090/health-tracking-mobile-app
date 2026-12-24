@@ -2,7 +2,7 @@ import { AppState } from 'react-native';
 import { api, ApiError } from '../api/client';
 import { cache } from './cache';
 import { initConnectivityWatcher, isOnline, onConnectivityChange } from './connectivity';
-import { OFFLINE_SUPPORTED } from './db';
+import { hasOfflineAccount, OFFLINE_SUPPORTED } from './db';
 import {
   getPendingQueueItems,
   markQueueItemFailed,
@@ -115,40 +115,49 @@ function isNetworkError(e: unknown): boolean {
   return !(e instanceof ApiError) && !(e instanceof UnresolvedDependencyError);
 }
 
-let processing = false;
+let running: Promise<void> | null = null;
 let scheduledTimer: ReturnType<typeof setTimeout> | null = null;
 
-/** Runs one full sweep of the pending queue, looping until a pass makes no further progress. */
-export async function processQueue(): Promise<void> {
-  if (!OFFLINE_SUPPORTED || processing || !isOnline()) return;
-  processing = true;
-  try {
-    await preloadTempIdMap();
-    let progressed = true;
-    while (progressed) {
-      progressed = false;
-      const items = await getPendingQueueItems();
-      for (const item of items) {
-        try {
-          const result = await sendResolved(item);
-          await onItemSynced(item, result);
-          await removeQueueItem(item.id);
-          progressed = true;
-        } catch (e) {
-          if (e instanceof UnresolvedDependencyError) {
-            continue; // its parent hasn't synced yet — retry after the rest of this pass
-          }
-          if (isNetworkError(e)) {
-            return; // connection dropped mid-sync; stop and wait for the next trigger
-          }
-          await markQueueItemFailed(item.id, e instanceof Error ? e.message : String(e));
-          progressed = true;
+/** Runs one full sweep of the pending queue. Calling it mid-sweep just waits for that sweep. */
+export function processQueue(): Promise<void> {
+  if (!hasOfflineAccount() || !isOnline()) return Promise.resolve();
+  if (!running) running = sweepQueue().finally(() => { running = null; });
+  return running;
+}
+
+/** Loops until a pass makes no further progress. */
+async function sweepQueue(): Promise<void> {
+  await preloadTempIdMap();
+  let progressed = true;
+  while (progressed) {
+    progressed = false;
+    const items = await getPendingQueueItems();
+    for (const item of items) {
+      try {
+        const result = await sendResolved(item);
+        await onItemSynced(item, result);
+        await removeQueueItem(item.id);
+        progressed = true;
+      } catch (e) {
+        if (e instanceof UnresolvedDependencyError) {
+          continue; // its parent hasn't synced yet — retry after the rest of this pass
         }
+        if (isNetworkError(e)) {
+          return; // connection dropped mid-sync; stop and wait for the next trigger
+        }
+        await markQueueItemFailed(item.id, e instanceof Error ? e.message : String(e));
+        progressed = true;
       }
     }
-  } finally {
-    processing = false;
   }
+}
+
+/** Last chance to send unsynced changes before signing out — never holds sign-out up for long. */
+export async function flushQueue(maxWaitMs = 5000): Promise<void> {
+  await Promise.race([
+    processQueue().catch(() => {}),
+    new Promise<void>((resolve) => { setTimeout(resolve, maxWaitMs); }),
+  ]);
 }
 
 /** Debounced trigger — safe to call after every enqueue without hammering the backend. */

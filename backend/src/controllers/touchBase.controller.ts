@@ -3,6 +3,7 @@ import { Role } from '@prisma/client';
 import * as patientService from '../services/patient.service';
 import { getOverdueOrNearingPatients } from '../services/touchBase.service';
 import { getProviderByUserId } from '../services/provider.service';
+import { getOwnerIdForUser } from '../services/ownership.service';
 import { assertPatientAccess } from '../middleware/patientAccess';
 import { AppError } from '../middleware/errorHandler';
 import { parseClientTimestamp } from '../lib/clientTimestamp';
@@ -35,14 +36,14 @@ export async function getQueue(req: Request, res: Response, next: NextFunction):
       if (!isNaN(parsed)) providerId = parsed;
     }
 
-    const queue = await getOverdueOrNearingPatients({ providerId });
+    const queue = await getOverdueOrNearingPatients({ ownerId: await getOwnerIdForUser(req.user!), providerId });
     res.json({ status: 'ok', data: queue });
   } catch (err) { next(err); }
 }
 
 export async function getSettings(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const settings = await patientService.getTouchBaseSettings();
+    const settings = await patientService.getTouchBaseSettings(await getOwnerIdForUser(req.user!));
     res.json({ status: 'ok', data: settings });
   } catch (err) { next(err); }
 }
@@ -54,7 +55,7 @@ export async function updateSettings(req: Request, res: Response, next: NextFunc
       res.status(400).json({ status: 'error', message: 'defaultThresholdDays must be a positive integer' });
       return;
     }
-    const settings = await patientService.updateTouchBaseSettings(defaultThresholdDays);
+    const settings = await patientService.updateTouchBaseSettings(await getOwnerIdForUser(req.user!), defaultThresholdDays);
     res.json({ status: 'ok', data: settings });
   } catch (err) { next(err); }
 }

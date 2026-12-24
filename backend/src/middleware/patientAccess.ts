@@ -3,18 +3,20 @@ import { Role } from '@prisma/client';
 import prisma from '../lib/prisma';
 import { getPatientByUserId } from '../services/patient.service';
 import { getProviderByUserId } from '../services/provider.service';
+import { getOwnerIdForUser } from '../services/ownership.service';
 import { AppError } from './errorHandler';
 
 /**
  * Shared access check for every patient-scoped endpoint across the app.
  *
  * - PATIENT: only their own record.
- * - STAFF: only patients on their own provider panel — UNLESS the patient has no
+ * - ADMIN: every patient they own, and no one else's. Another admin's patient is reported as
+ *   not found, exactly like an id that doesn't exist.
+ * - STAFF: limited to their admin's patients, and within those only patients on their own provider panel — UNLESS the patient has no
  *   provider assigned (providerId === null), which stays visible to every STAFF
  *   member. This "opt-in restriction" default means assigning a patient to a
  *   provider is what narrows access, not the other way around — safer for a live
  *   system than defaulting new/unassigned patients to invisible.
- * - ADMIN: unrestricted, same as before this feature existed.
  */
 export async function assertPatientAccess(req: Request, patientId: number): Promise<void> {
   if (req.user!.role === Role.PATIENT) {
@@ -23,18 +25,17 @@ export async function assertPatientAccess(req: Request, patientId: number): Prom
     return;
   }
 
-  if (req.user!.role === Role.STAFF) {
-    const patient = await prisma.patientProfile.findUnique({
+  const [ownerId, patient] = await Promise.all([
+    getOwnerIdForUser(req.user!),
+    prisma.patientProfile.findUnique({
       where: { id: patientId },
-      select: { providerId: true },
-    });
-    if (!patient) throw new AppError('Patient not found', 404);
-    if (patient.providerId !== null) {
-      const provider = await getProviderByUserId(req.user!.id);
-      if (!provider || patient.providerId !== provider.id) throw new AppError('Forbidden', 403);
-    }
-    return;
-  }
+      select: { providerId: true, user: { select: { ownerId: true } } },
+    }),
+  ]);
+  if (!patient || patient.user.ownerId !== ownerId) throw new AppError('Patient not found', 404);
 
-  // ADMIN — unrestricted
+  if (req.user!.role === Role.STAFF && patient.providerId !== null) {
+    const provider = await getProviderByUserId(req.user!.id);
+    if (!provider || patient.providerId !== provider.id) throw new AppError('Forbidden', 403);
+  }
 }

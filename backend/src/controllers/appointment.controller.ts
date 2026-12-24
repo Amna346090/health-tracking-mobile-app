@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { AppointmentStatus, Role } from '@prisma/client';
 import * as appointmentService from '../services/appointment.service';
+import { getOwnerIdForUser } from '../services/ownership.service';
 import { assertPatientAccess } from '../middleware/patientAccess';
 import { AppError } from '../middleware/errorHandler';
 
@@ -32,6 +33,7 @@ export async function getAllAppointments(req: Request, res: Response, next: Next
       return;
     }
     const appointments = await appointmentService.getAllAppointments({
+      ownerId: await getOwnerIdForUser(req.user!),
       status: status as AppointmentStatus | undefined,
       from: typeof from === 'string' ? from : undefined,
       to: typeof to === 'string' ? to : undefined,

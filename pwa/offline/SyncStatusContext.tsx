@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { useAuth } from '../context/auth';
 import { OFFLINE_SUPPORTED } from './db';
 import { getAllQueueItems, markQueueItemPending, onQueueChanged, removeQueueItem } from './queue';
 import { findItemsReferencingTempId, removeQueueItems } from './queue';
@@ -16,6 +17,7 @@ interface SyncStatusValue {
 const SyncStatusContext = createContext<SyncStatusValue | null>(null);
 
 export function SyncStatusProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
   const [pendingCount, setPendingCount] = useState(0);
   const [failedItems, setFailedItems] = useState<QueueItem[]>([]);
 
@@ -29,7 +31,7 @@ export function SyncStatusProvider({ children }: { children: React.ReactNode }) 
   useEffect(() => {
     refresh();
     return onQueueChanged(refresh);
-  }, [refresh]);
+  }, [refresh, user?.id]); // each account has its own queue
 
   const retry = useCallback(async (id: string) => {
     await markQueueItemPending(id);

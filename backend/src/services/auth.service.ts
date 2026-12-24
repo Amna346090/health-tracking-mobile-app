@@ -5,6 +5,7 @@ import prisma from '../lib/prisma';
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../lib/jwt';
 import { AppError } from '../middleware/errorHandler';
 import { getOrCreateAdminProvider } from './provider.service';
+import { getOwnerIdForUser } from './ownership.service';
 import { encrypt } from '../lib/credentials';
 
 const SAFE_USER_SELECT = {
@@ -63,13 +64,19 @@ export interface GeneratedCredentials {
   password?: string;
 }
 
-export async function register(input: RegisterInput, requestedByRole: Role) {
+export async function register(input: RegisterInput, requestedBy: { id: number; role: Role }) {
   const { email, password, role = Role.PATIENT, firstName, lastName, dateOfBirth, gender, healthIssue, phone, address } = input;
 
-  // Only admins may create STAFF/ADMIN accounts; staff may only create patients.
-  if (role !== Role.PATIENT && requestedByRole !== Role.ADMIN) {
-    throw new AppError('Only admins can create staff or admin accounts', 403);
+  // New admins are only ever created by the developer (see backend/scripts/manage-admins.ts).
+  if (role === Role.ADMIN) {
+    throw new AppError('Admin accounts cannot be created from the app', 403);
   }
+  if (role !== Role.PATIENT && requestedBy.role !== Role.ADMIN) {
+    throw new AppError('Only admins can create staff accounts', 403);
+  }
+
+  // Whoever creates the account decides which admin's data it becomes part of.
+  const ownerId = await getOwnerIdForUser(requestedBy);
 
   if (role === Role.PATIENT) {
     if (!phone?.trim()) throw new AppError('phone is required for patient accounts', 400);
@@ -89,7 +96,7 @@ export async function register(input: RegisterInput, requestedByRole: Role) {
   // No email means there's no way to log in unless we hand the account a username.
   const generatedUsername = email ? undefined : await generateUsername(firstName, lastName);
 
-  const defaultProvider = role === Role.PATIENT ? await getOrCreateAdminProvider() : null;
+  const defaultProvider = role === Role.PATIENT ? await getOrCreateAdminProvider(ownerId) : null;
 
   const passwordWasGenerated = !password;
   const finalPassword = password ?? generatePassword();
@@ -103,6 +110,7 @@ export async function register(input: RegisterInput, requestedByRole: Role) {
       passwordHash,
       encryptedPassword,
       role,
+      ownerId,
       firstName,
       lastName: lastName?.trim() || '',
       ...(role === Role.PATIENT && {

@@ -1,6 +1,7 @@
 import prisma from '../lib/prisma';
 import { AppError } from '../middleware/errorHandler';
 import { logUploadAudit } from './uploadAudit.service';
+import { assertFileKeyForPatient } from './ownership.service';
 
 const UPLOADER_SELECT = {
   id: true,
@@ -49,6 +50,15 @@ export async function createPhoto(data: CreatePhotoInput) {
   const patient = await prisma.patientProfile.findUnique({ where: { id: data.patientId } });
   if (!patient) throw new AppError('Patient not found', 404);
 
+  assertFileKeyForPatient(data.key, data.patientId);
+
+  if (data.healthLogId) {
+    const healthLog = await prisma.healthLog.findUnique({ where: { id: data.healthLogId } });
+    if (!healthLog || healthLog.patientId !== data.patientId) {
+      throw new AppError('Health log does not belong to this patient', 400);
+    }
+  }
+
   const photo = await prisma.photo.create({
     data: {
       patientId:    data.patientId,
@@ -88,6 +98,7 @@ export async function updatePhoto(
 ): Promise<{ photo: Awaited<ReturnType<typeof getPhotoById>>; previousKey: string | null }> {
   const existing = await prisma.photo.findUnique({ where: { id } });
   if (!existing) throw new AppError('Photo not found', 404);
+  assertFileKeyForPatient(data.key, existing.patientId);
 
   const fileReplaced = data.url !== undefined && data.url !== existing.url;
 

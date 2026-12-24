@@ -1,6 +1,7 @@
 import { AppointmentStatus } from '@prisma/client';
 import prisma from '../lib/prisma';
 import { AppError } from '../middleware/errorHandler';
+import { assertProviderUsableForPatient } from './ownership.service';
 
 const PATIENT_SUMMARY_SELECT = {
   id: true,
@@ -15,15 +16,17 @@ export async function getAppointmentsForPatient(patientId: number) {
 }
 
 export interface AppointmentFilters {
+  ownerId: number;
   status?: AppointmentStatus;
   from?: string;
   to?: string;
 }
 
-export async function getAllAppointments(filters: AppointmentFilters = {}) {
-  const { status, from, to } = filters;
+export async function getAllAppointments(filters: AppointmentFilters) {
+  const { ownerId, status, from, to } = filters;
   return prisma.appointment.findMany({
     where: {
+      patient: { user: { ownerId } },
       ...(status && { status }),
       ...((from || to) && {
         scheduledFor: {
@@ -59,6 +62,7 @@ export interface CreateAppointmentInput {
 export async function createAppointment(data: CreateAppointmentInput) {
   const patient = await prisma.patientProfile.findUnique({ where: { id: data.patientId } });
   if (!patient) throw new AppError('Patient not found', 404);
+  if (data.providerId != null) await assertProviderUsableForPatient(data.providerId, data.patientId);
 
   const scheduledFor = new Date(data.scheduledFor);
   scheduledFor.setSeconds(0, 0);
@@ -89,6 +93,9 @@ export interface UpdateAppointmentInput {
 export async function updateAppointment(id: number, data: UpdateAppointmentInput) {
   const exists = await prisma.appointment.findUnique({ where: { id } });
   if (!exists) throw new AppError('Appointment not found', 404);
+  if (data.providerId != null && data.providerId !== exists.providerId) {
+    await assertProviderUsableForPatient(data.providerId, exists.patientId);
+  }
 
   const wasRescheduled = data.scheduledFor !== undefined
     && new Date(data.scheduledFor).getTime() !== exists.scheduledFor.getTime();

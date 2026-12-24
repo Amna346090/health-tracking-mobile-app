@@ -9,7 +9,9 @@
     "start": "node dist/index.js",
     "db:migrate": "prisma migrate dev",
     "db:generate": "prisma generate",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "admin": "ts-node --transpile-only scripts/manage-admins.ts",
+    "test:separation": "ts-node --transpile-only scripts/test-admin-separation.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1076.0",
